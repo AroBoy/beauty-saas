@@ -65,6 +65,19 @@ class ClientController extends Controller
         return redirect()->route('clients.index')->with('status', 'Klient usunięty.');
     }
 
+    public function avatar(Request $request, Client $client)
+    {
+        $path = $client->avatar_path;
+        $disk = Storage::disk('public');
+        abort_unless($client->salon_id === $request->user()->salon_id
+            && $path && str_starts_with($path, 'avatars/') && $disk->exists($path), 404);
+
+        return $disk->response($path, null, [
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
     public function show(Request $request, Client $client)
     {
         $client->load(['appointments' => function ($q) {
@@ -84,7 +97,7 @@ class ClientController extends Controller
                 'starts_at' => $a->starts_at?->toIso8601String(),
                 'service' => $a->service?->name,
                 'worker' => $a->worker?->name,
-                'price' => $a->price_charged,
+                'price' => $request->user()->isAdmin() ? $a->price_charged : null,
                 'duration_min' => $a->duration_min,
             ]),
         ]);
@@ -108,7 +121,7 @@ class ClientController extends Controller
             })
             ->orderBy('name')
             ->limit(10)
-            ->get(['id', 'name', 'phone', 'email']);
+            ->get(['id', 'name', 'phone', 'email','discount']);
 
         $payload = $clients->map(function (Client $client) {
             $label = $client->name;
@@ -121,6 +134,7 @@ class ClientController extends Controller
             return [
                 'id' => $client->id,
                 'label' => $label,
+                'discount' => auth()->user()->salon->options()['discounts'] ? $client->discount : 0,
             ];
         })->values();
 

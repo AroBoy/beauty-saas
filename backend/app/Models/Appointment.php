@@ -11,6 +11,8 @@ class Appointment extends Model
     use HasFactory;
     use HasSalon;
 
+    public const STATUSES = ['planned' => '🔵 Zaplanowana', 'confirmed' => '🟢 Potwierdzona', 'completed' => '🟣 Zrealizowana', 'no_show' => '🟠 Nieobecność', 'cancelled' => '🔴 Anulowana'];
+
     protected $fillable = [
         'salon_id',
         'worker_id',

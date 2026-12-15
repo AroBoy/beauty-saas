@@ -1,4 +1,6 @@
 <x-app-layout>
+    <div hidden id="weekly-hours" data-hours="{{ json_encode($weeklyHours) }}"></div>
+    <div hidden id="schedule-toast" role="status" class="booking-notice"></div>
     <x-slot name="header">
         <h2 class="font-semibold text-xl text-gray-800 leading-tight">
             {{ $appointment->exists ? 'Edycja wizyty' : 'Nowa wizyta' }}
@@ -16,7 +18,7 @@
 
             <x-status />
 
-            <form method="POST" action="{{ $appointment->exists ? route('appointments.update', $appointment) : route('appointments.store') }}" class="space-y-6">
+            <form id="visit-form" method="POST" action="{{ $appointment->exists ? route('appointments.update', $appointment) : route('appointments.store') }}" class="space-y-6">
                 @csrf
                 @if($appointment->exists)
                     @method('PUT')
@@ -86,8 +88,10 @@
                     </div>
                     <div>
                         <label class="block text-sm font-medium text-gray-700">Cena</label>
+                        @if(auth()->user()->isAdmin() || $appointment->status !== 'completed')
                         <input type="number" step="0.01" name="price_charged" value="{{ old('price_charged', $appointment->price_charged) }}"
                                class="mt-1 block w-full rounded border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
+                        @else <span>Widoczna dla administratora</span> @endif
                         @error('price_charged')<p class="text-sm text-red-600 mt-1">{{ $message }}</p>@enderror
                     </div>
                 </div>

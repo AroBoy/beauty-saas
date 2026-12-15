@@ -13,6 +13,8 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Apply the salon scope before resolving models from URL parameters.
+        $middleware->prependToPriorityList(\Illuminate\Routing\Middleware\SubstituteBindings::class, TenantMiddleware::class);
         $middleware->alias([
             'admin' => AdminMiddleware::class,
             'tenant' => TenantMiddleware::class,

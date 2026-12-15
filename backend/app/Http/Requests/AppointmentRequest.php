@@ -16,6 +16,11 @@ class AppointmentRequest extends FormRequest
         return true;
     }
 
+    public function messages(): array
+    {
+        return ['client_id.required' => 'Wybierz klienta z listy podpowiedzi.'];
+    }
+
     public function rules(): array
     {
         $statuses = ['planned', 'confirmed', 'cancelled', 'no_show', 'completed'];

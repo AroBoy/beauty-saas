@@ -43,6 +43,6 @@ class Client extends Model
             return null;
         }
 
-        return asset('storage/'.$this->avatar_path);
+        return route('clients.avatar', $this, false);
     }
 }

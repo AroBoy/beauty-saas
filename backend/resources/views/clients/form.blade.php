@@ -51,14 +51,13 @@
         </div>
 
         <div>
-            <label class="block text-sm font-medium text-gray-700">Zdjęcie profilowe</label>
-            <input type="file" name="avatar" accept="image/*"
+            <label for="client-avatar-file" class="block text-sm font-medium text-gray-700">Zdjęcie profilowe</label>
+            <input id="client-avatar-file" aria-describedby="client-avatar-message" type="file" name="avatar" accept="image/*"
                    class="mt-1 block w-full text-sm text-gray-700 file:mr-4 file:rounded file:border-0 file:bg-indigo-600 file:px-4 file:py-2 file:text-sm file:font-medium file:text-white hover:file:bg-indigo-500">
-            @if($client->avatar_url)
-                <div class="mt-2">
-                    <img src="{{ $client->avatar_url }}" alt="Avatar" class="h-16 w-16 rounded-full object-cover">
-                </div>
-            @endif
+            <p class="mt-2 text-sm">Duże zdjęcie zostanie automatycznie zmniejszone przed wysłaniem.</p>
+            <p id="client-avatar-message" class="text-sm" role="status"></p>
+            <img id="client-avatar-preview" @if($client->avatar_url) src="{{ $client->avatar_url }}" @else hidden @endif
+                 alt="Podgląd zdjęcia klienta" class="mt-2 h-20 w-20 rounded-full object-cover">
             @error('avatar')<p class="text-sm text-red-600 mt-1">{{ $message }}</p>@enderror
         </div>
 

@@ -21,7 +21,7 @@ class BelongsToTenant implements ValidationRule
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
         if (!Tenant::has()) {
-            $fail('Brak kontekstu salonu.');
+            $fail('Zaloguj się ponownie, aby wybrać salon.');
 
             return;
         }
@@ -35,7 +35,12 @@ class BelongsToTenant implements ValidationRule
             ->exists();
 
         if (!$found) {
-            $fail('Wybrany rekord nie należy do bieżącego salonu.');
+            $fail(match ($attribute) {
+                'worker_id' => 'Wybierz pracownika z listy.',
+                'client_id' => 'Wybierz klienta z listy podpowiedzi.',
+                'service_id' => 'Wybierz usługę z listy.',
+                default => 'Wybierz pozycję dostępną w tym salonie.',
+            });
         }
     }
 }

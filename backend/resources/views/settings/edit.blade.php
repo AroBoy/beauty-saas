@@ -170,6 +170,22 @@
                     <x-primary-button>Zapisz ustawienia</x-primary-button>
                 </div>
             </form>
+            @php($options = $salon->options())
+            <form method="POST" action="{{ route('features.update') }}" class="crm-box mt-6">
+                @csrf @method('PATCH')
+                <h2>Funkcjonalności salonu</h2>
+                @foreach(\App\Models\Salon::MODULES as $key=>$label)
+                    <label class="block"><input type="checkbox" name="{{ $key }}" value="1" @checked($options[$key])> {{ $label }}</label>
+                @endforeach
+                <p>Wyłączenie modułu zachowuje jego dane. Lista podpowiada tylko wolne terminy. Kontakt z klientem pozostaje po stronie salonu.</p>
+                <h3>Progi automatycznych oznaczeń</h3>
+                <div class="grid gap-3 sm:grid-cols-2">
+                @foreach(['regular'=>'Stały klient · liczba wizyt','vip'=>'VIP · zł w ostatnich 12 miesiącach','inactive'=>'Nieaktywny · dni od wizyty','absences'=>'Nieobecności w ciągu 6 miesięcy'] as $key=>$label)
+                    <label>{{ $label }}<input class="block w-full" type="number" min="{{ $key==='regular'?2:1 }}" required name="{{ $key }}" value="{{ old($key,$options[$key]) }}"></label>
+                @endforeach
+                </div>
+                <button class="crm-btn">Zapisz funkcjonalności</button>
+            </form>
         </div>
     </div>
 </x-app-layout>

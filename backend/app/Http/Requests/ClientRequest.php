@@ -13,6 +13,15 @@ class ClientRequest extends FormRequest
         return true;
     }
 
+    public function messages(): array
+    {
+        return [
+            'avatar.max' => 'Zdjęcie po zmniejszeniu może mieć maksymalnie 2 MB.',
+            'avatar.image' => 'Wybierz prawidłowe zdjęcie JPG, PNG lub WebP.',
+            'avatar.uploaded' => 'Nie udało się przesłać zdjęcia. Spróbuj ponownie.',
+        ];
+    }
+
     public function rules(): array
     {
         return [

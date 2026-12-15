@@ -3,20 +3,32 @@
 use App\Http\Controllers\AppointmentController;
 use App\Http\Controllers\AppSettingsController;
 use App\Http\Controllers\ClientController;
+use App\Http\Controllers\CrmController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\SalonUserController;
 use App\Http\Controllers\ServiceController;
+use App\Http\Controllers\WaitlistController;
 use App\Http\Controllers\WorkerController;
 use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/dashboard');
 
 Route::middleware(['auth', 'tenant', 'verified'])->group(function () {
+    Route::patch('settings/features', [CrmController::class, 'settings'])->middleware('admin')->name('features.update');
+    Route::get('clients/{id}/card', [CrmController::class, 'show'])->name('clients.card');
+    Route::post('clients/{id}/entries', [CrmController::class, 'entry'])->name('clients.entry');
+    Route::patch('clients/{id}/discount', [CrmController::class, 'discount'])->name('clients.discount');
+    Route::get('waitlist', [WaitlistController::class, 'index'])->name('wait.index');
+    Route::post('waitlist', [WaitlistController::class, 'store'])->name('wait.store');
+    Route::patch('waitlist/{id}', [WaitlistController::class, 'state'])->name('wait.state');
+    Route::get('waitlist/suggestions', [WaitlistController::class, 'suggestions'])->name('wait.suggestions');
+    Route::post('waitlist/{id}/book', [WaitlistController::class, 'book'])->name('wait.book');
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
 
     Route::resource('workers', WorkerController::class)->except('show');
     Route::get('clients/search', [ClientController::class, 'search'])->name('clients.search');
+    Route::get('clients/{client}/avatar', [ClientController::class, 'avatar'])->whereNumber('client')->name('clients.avatar');
     Route::resource('clients', ClientController::class)->except('show');
     Route::get('clients/{client}', [ClientController::class, 'show'])
         ->whereNumber('client')
@@ -30,6 +42,7 @@ Route::middleware(['auth', 'tenant', 'verified'])->group(function () {
         $id = $request->input('appointment_id');
         abort_unless($id, 400, 'Brak appointment_id');
         $appointment = \App\Models\Appointment::query()->whereKey($id)->firstOrFail();
+
         return app(AppointmentController::class)->update($request, $appointment);
     })->name('appointments.update.fallback');
     Route::resource('appointments', AppointmentController::class)

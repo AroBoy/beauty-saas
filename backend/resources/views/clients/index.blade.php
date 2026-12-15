@@ -55,6 +55,7 @@
                     <td class="px-4 py-3 text-sm text-gray-700">{{ $client->phone }}</td>
                     <td class="px-4 py-3 text-sm text-gray-700">{{ $client->email }}</td>
                     <td class="px-4 py-3 text-right text-sm">
+                        <a href="{{ route('clients.card',$client) }}" onclick="event.stopPropagation()" class="mr-3 font-semibold">Karta</a>
                         <a href="{{ route('clients.edit', $client) }}" class="text-indigo-600 hover:text-indigo-500">Edytuj</a>
                         <form action="{{ route('clients.destroy', $client) }}" method="POST" class="inline-block ml-4"
                               onsubmit="return confirm('Usunąć klienta?');">

@@ -41,6 +41,25 @@
                            class="mt-1 block w-full rounded border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500">
                     @error('color_hex')<p class="text-sm text-red-600 mt-1">{{ $message }}</p>@enderror
                 </div>
+                @php($limit = (int) old('appointment_limit', $worker->appointment_limit ?? 1))
+                <section class="rounded-2xl border border-[#ead9d5] p-5 space-y-3">
+                    <label class="flex items-center gap-3 font-semibold">
+                        <input id="overlap-enabled" type="checkbox" class="rounded" @checked($limit !== 1)>
+                        Wizyty na zakładkę
+                    </label>
+                    <p class="text-sm text-gray-500">Pozwól umawiać kilka osób w tym samym czasie. Zmiana limitu nie usuwa zapisanych wizyt.</p>
+                    <input type="hidden" id="single-visit" name="appointment_limit" value="1" @disabled($limit !== 1)>
+                    <fieldset id="overlap-options" class="space-y-3" @if($limit === 1) hidden disabled @endif>
+                        <label class="block text-sm" for="appointment-limit">Maksymalna liczba jednoczesnych wizyt</label>
+                        <select name="appointment_limit" id="appointment-limit" class="rounded border-gray-300">
+                            @foreach([2 => '2 wizyty', 3 => '3 wizyty', 0 => 'Bez limitu'] as $value => $label)
+                                <option value="{{ $value }}" @selected($limit === $value)>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                        <div data-palette class="flex flex-wrap gap-2"></div>
+                    </fieldset>
+                    @error('appointment_limit')<p class="text-sm text-red-600">{{ $message }}</p>@enderror
+                </section>
 
                 <div class="rounded-2xl border border-[#ead9d5] bg-[#fffaf8] p-5">
                     <div class="mb-4">

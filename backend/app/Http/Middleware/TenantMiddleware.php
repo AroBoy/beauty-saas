@@ -17,11 +17,10 @@ class TenantMiddleware
 
         Tenant::set((int) $tenantId);
 
-        /** @var Response $response */
-        $response = $next($request);
-
-        Tenant::clear();
-
-        return $response;
+        try {
+            return $next($request);
+        } finally {
+            Tenant::clear();
+        }
     }
 }

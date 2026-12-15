@@ -3,9 +3,6 @@
 namespace App\Services;
 
 use App\Models\Appointment;
-use App\Models\Salon;
-use App\Models\Service;
-use App\Models\SmsJob;
 use App\Models\Worker;
 use App\Support\Tenant;
 use Carbon\CarbonImmutable;
@@ -72,26 +69,32 @@ class AppointmentService
         return DB::transaction(function () use ($appointment, $data) {
             $startsAt = array_key_exists('starts_at', $data)
                 ? CarbonImmutable::parse($data['starts_at'])
-                : $appointment->starts_at;
+                : $appointment->starts_at->toImmutable();
 
             $duration = array_key_exists('duration_min', $data)
                 ? (int) $data['duration_min']
                 : $appointment->duration_min;
 
-            $workerId = $data['worker_id'] ?? $appointment->worker_id;
+            $workerId = (int) ($data['worker_id'] ?? $appointment->worker_id);
             $salonId = $data['salon_id'] ?? $appointment->salon_id ?? $this->resolveSalonId($workerId);
             Tenant::set($salonId);
 
             $timeChanged = $startsAt->ne($appointment->starts_at) || $duration !== $appointment->duration_min || $workerId !== $appointment->worker_id;
 
-            if ($timeChanged) {
+            $restored = $appointment->status === 'cancelled' && ($data['status'] ?? 'cancelled') !== 'cancelled';
+            if ($timeChanged || $restored) {
                 $this->assertWorkerAvailable($workerId, $startsAt, $duration, $appointment->id);
             }
 
+            if ($startsAt->ne($appointment->starts_at) || $workerId !== $appointment->worker_id || (isset($data['client_id']) && (int) $data['client_id'] !== (int) $appointment->client_id)) {
+                $appointment->smsJobs()->where('status', 'pending')->update(['status' => 'cancelled']);
+            }
+            $reactivated = in_array($appointment->status, ['cancelled', 'no_show', 'completed']) && in_array($data['status'] ?? null, ['planned', 'confirmed']);
             $appointment->fill(array_merge($data, ['salon_id' => $salonId]));
             $appointment->save();
+            $appointment->unsetRelation('client')->unsetRelation('worker');
 
-            $this->syncSmsJobs($appointment);
+            $this->syncSmsJobs($appointment, $reactivated);
 
             return $appointment;
         });
@@ -112,8 +115,8 @@ class AppointmentService
 
     protected function assertWorkerAvailable(int $workerId, CarbonImmutable $startsAt, int $durationMin, ?int $ignoreAppointmentId = null): void
     {
-        $worker = Worker::with(['schedules', 'timeOffs'])->findOrFail($workerId);
-        $availabilityError = app(WorkerAvailabilityService::class)->validate($worker, $startsAt, $durationMin);
+        $worker = Worker::with(['schedules', 'timeOffs'])->lockForUpdate()->findOrFail($workerId);
+        $availabilityError = app(WorkerAvailabilityService::class)->validate($worker, $startsAt, $durationMin, allowOutsideSchedule: true);
 
         if ($availabilityError) {
             throw ValidationException::withMessages([
@@ -121,26 +124,43 @@ class AppointmentService
             ]);
         }
 
+        $limit = $worker->appointment_limit;
+        if ($limit === 0) {
+            return;
+        }
+
         $endsAt = $startsAt->addMinutes($durationMin);
-
-        $overlapExists = Appointment::query()
+        // Visits must fit within a single working day.
+        $visits = Appointment::query()
             ->where('worker_id', $workerId)
-            ->whereNotIn('status', ['cancelled'])
+            ->where('status', '!=', 'cancelled')
             ->when($ignoreAppointmentId, fn ($q) => $q->whereKeyNot($ignoreAppointmentId))
-            ->where(function ($query) use ($startsAt, $endsAt) {
-                $query->where('starts_at', '<', $endsAt)
-                    ->whereRaw("starts_at + (duration_min || ' minutes')::interval > ?", [$startsAt]);
-            })
-            ->exists();
+            ->where('starts_at', '>=', $startsAt->startOfDay())
+            ->where('starts_at', '<', $endsAt)
+            ->orderBy('starts_at')
+            ->get(['starts_at', 'duration_min']);
 
-        if ($overlapExists) {
-            throw ValidationException::withMessages([
-                'starts_at' => 'Pracownik ma już wizytę w tym czasie.',
-            ]);
+        $activeEnds = [];
+        foreach ($visits as $visit) {
+            $end = $visit->starts_at->addMinutes($visit->duration_min);
+            if ($end <= $startsAt) {
+                continue;
+            }
+
+            // Free a place at the exact minute another visit starts.
+            $activeEnds = array_filter($activeEnds, fn ($until) => $until > $visit->starts_at);
+            $activeEnds[] = $end;
+            if (count($activeEnds) >= $limit) {
+                throw ValidationException::withMessages([
+                    'starts_at' => $limit === 1
+                        ? 'Pracownik ma już wizytę w tym czasie.'
+                        : "Osiągnięto limit jednoczesnych wizyt ($limit/$limit).",
+                ]);
+            }
         }
     }
 
-    protected function syncSmsJobs(Appointment $appointment): void
+    protected function syncSmsJobs(Appointment $appointment, bool $reactivated = false): void
     {
         Tenant::set($appointment->salon_id);
 
@@ -148,28 +168,30 @@ class AppointmentService
         $startsAt = CarbonImmutable::parse($appointment->starts_at);
         $reminderAt = $startsAt->subHours($reminderHours);
 
-        // cancel pending jobs if status cancelled
-        if ($appointment->status === 'cancelled') {
+        if (in_array($appointment->status, ['cancelled', 'completed', 'no_show']) ||
+            $appointment->starts_at->format('Y-m-d H:i') <= now('Europe/Warsaw')->format('Y-m-d H:i')) {
             $appointment->smsJobs()->where('status', 'pending')->update(['status' => 'cancelled']);
 
             return;
         }
 
-        $appointment->smsJobs()
-            ->where('type', 'reminder')
-            ->where('status', 'pending')
-            ->update(['send_at' => $reminderAt, 'message_body' => $this->reminderBody($appointment)]);
+        // A status or price correction alone must not resend a confirmation.
+        $changed = $appointment->wasRecentlyCreated || $appointment->wasChanged(['starts_at', 'worker_id', 'client_id']);
+        if (! $changed && ! $reactivated) {
+            return;
+        }
+        if ($changed) {
+            $appointment->smsJobs()->firstOrCreate(
+                ['type' => 'booking_confirmation', 'status' => 'pending'],
+                [
+                    'salon_id' => Tenant::id(),
+                    'to_phone' => $appointment->client->phone ?? '',
+                    'send_at' => now(),
+                    'message_body' => $this->confirmationBody($appointment),
+                ]
+            );
 
-        // ensure confirmation exists
-        $appointment->smsJobs()->firstOrCreate(
-            ['type' => 'booking_confirmation', 'status' => 'pending'],
-            [
-                'salon_id' => Tenant::id(),
-                'to_phone' => $appointment->client->phone ?? '',
-                'send_at' => now(),
-                'message_body' => $this->confirmationBody($appointment),
-            ]
-        );
+        }
 
         // ensure reminder exists
         $appointment->smsJobs()->updateOrCreate(
@@ -189,7 +211,7 @@ class AppointmentService
         $starts = $appointment->starts_at->format('Y-m-d H:i');
         $worker = $appointment->worker?->name;
 
-        return trim("Potwierdzenie wizyty: {$starts} {$salonName}" . ($worker ? " / {$worker}" : ''));
+        return trim("Potwierdzenie wizyty: {$starts} {$salonName}".($worker ? " / {$worker}" : ''));
     }
 
     protected function reminderBody(Appointment $appointment): string
@@ -214,7 +236,7 @@ class AppointmentService
 
         $salonId = Worker::query()->whereKey($workerId)->value('salon_id');
 
-        if (!$salonId) {
+        if (! $salonId) {
             throw ValidationException::withMessages([
                 'worker_id' => 'Nie znaleziono salonu dla pracownika.',
             ]);

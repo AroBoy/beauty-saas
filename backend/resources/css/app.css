@@ -710,3 +710,96 @@
   }
 
 }
+
+.fc .booking-column .fc-timegrid-col-events {
+  margin-right: max(24px, 10%);
+}
+.booking-column .fc-timegrid-col-frame::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: max(24px, 10%);
+  border-left: 1px dashed #94827b55;
+  background: #94827b0a;
+  pointer-events: none;
+}
+.slot-marker:not([hidden]) {
+  position: fixed;
+  z-index: 20;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  font: bold 20px system-ui;
+  color: #155e54;
+  background: #ccfbef;
+  border-radius: 6px;
+}
+.calendar-shell .fc-event[data-visit] {
+  background: var(--card-bg, #3788d8) !important;
+  border: 2px solid white !important;
+}
+.calendar-shell .fc-event[data-visit].extra-layer { border-style: dashed !important; }
+.calendar-shell .fc-event[data-visit] :is(.fc-event-main,.fc-event-title,.fc-event-time) {
+  color: var(--card-ink, black) !important;
+}
+.booking-notice {
+  white-space: pre-line;
+  padding: .65rem .85rem;
+  font-size: .875rem;
+  border-radius: .75rem;
+  color: #854d0e;
+  background: #fef3c7;
+  max-height: 8rem;
+  overflow: auto;
+}
+.booking-notice.blocked { color: #991b1b; background: #fee2e2; }
+button[type=submit]:disabled { opacity: .5; cursor: not-allowed; }
+
+.crm-wrap { max-width: 1080px; margin: auto; padding: 1.5rem; display:grid; gap:1rem; }
+.crm-box, .crm-dialog { background: white; color:#392e30; border:1px solid #eadbd7; border-radius:1.35rem; padding:1.35rem; }
+.crm-box > * + * { margin-top:.85rem; }
+.crm-box h1 { font-weight:700; font-size:1.65rem; }
+.crm-box h2,.crm-dialog h2 { font-weight:650; font-size:1.18rem; }
+.crm-box a:not(.crm-btn) { color:#98606a; text-decoration:underline; text-underline-offset:3px; }
+.crm-row { border-top:1px solid #eadbd7; padding:.9rem 0; overflow-wrap:anywhere; }
+.crm-btn,.crm-tag { display:inline-block; border-radius:1.4rem; padding:.55rem 1rem; font-weight:600; font-size:.875rem; }
+.crm-tag { color:#764555; background:#fff0ee; }
+.crm-btn,.crm-tag[aria-pressed=true] { color:#fff; background:#754859; }
+.crm-box :is(input,textarea,select):not([type=checkbox]) { border-radius:.75rem; border-color:#dbcaca; }
+.crm-dialog { margin:auto; width:min(94vw,560px); max-height:80vh; }
+.crm-dialog::backdrop { background:#23111e66; }
+#edit-appointment-modal > div,#quick-appointment-modal > div { max-height:94vh; overflow-y:auto; }
+body.theme-dark :is(.crm-box,.crm-dialog) { color:#faf6f5; background:#272732; }
+body.theme-dark .crm-box a:not(.crm-btn) { color:#ffd0d8; }
+.fc-event[data-visit] .fc-event-time::before {
+  content: ""; display:inline-block; width:.65rem; height:.65rem; margin-right:.25rem;
+  background:var(--status-color,#2563eb); border:1px solid white; border-radius:50%;
+}
+.visit-confirmed { --status-color:#16a34a; }
+.visit-completed { --status-color:#9333ea; }
+.visit-no_show { --status-color:#f97316; }
+#edit-appointment-modal > #edit-backdrop { max-height:none; }
+
+.calendar-shell .fc-bg-event.fc-off-hours {
+  background: repeating-linear-gradient(135deg,#96887920 0 5px,#9688790a 5px 10px);
+  opacity: 1;
+}
+#schedule-toast {
+  position: fixed;
+  z-index: 80;
+  bottom: 1.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(90vw, 32rem);
+  box-shadow: 0 6px 24px #24140025;
+}
+
+.visit-error {
+  background:#fff1f0; color:#892d32; border:1px solid #efbfbc;
+  padding:.8rem 1rem; border-radius:.85rem; font-size:.9rem; white-space:pre-line;
+}
+body > .visit-error {
+  position:fixed; z-index:100; bottom:1rem; left:50%; transform:translateX(-50%);
+  max-width:32rem; width:92vw; box-shadow:0 6px 24px #24140025;
+}
+.visit-error button { display:block; font-weight:600; text-decoration:underline; margin-top:.4rem; }

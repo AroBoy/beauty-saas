@@ -27,7 +27,16 @@ class Salon extends Model
         'sunday_closed',
     ];
 
+    public const MODULES = ['waitlist' => 'Lista rezerwowa', 'labels' => 'Automatyczne oznaczenia', 'recipes' => 'Receptury i produkty', 'discounts' => 'Rabaty indywidualne'];
+
+    public function options(): array
+    {
+        return ($this->features ?? []) + ['waitlist' => false, 'labels' => true, 'recipes' => true, 'discounts' => true,
+            'regular' => 5, 'vip' => 3000, 'inactive' => 90, 'absences' => 2];
+    }
+
     protected $casts = [
+        'features' => 'array',
         'default_visit_length_min' => 'integer',
         'sms_reminder_hours' => 'integer',
         'saturday_closed' => 'boolean',

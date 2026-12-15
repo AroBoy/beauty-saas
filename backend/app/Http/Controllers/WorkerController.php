@@ -30,7 +30,7 @@ class WorkerController extends Controller
     {
         DB::transaction(function () use ($request) {
             $validated = $request->validated();
-            $worker = Worker::create(collect($validated)->only(['name', 'user_id', 'active', 'color_hex'])->all());
+            $worker = Worker::create(collect($validated)->only(['name', 'user_id', 'active', 'color_hex', 'appointment_limit'])->all());
             $this->syncWorkerAvailability($worker, $validated);
         });
 
@@ -57,7 +57,7 @@ class WorkerController extends Controller
     {
         DB::transaction(function () use ($request, $worker) {
             $validated = $request->validated();
-            $worker->update(collect($validated)->only(['name', 'user_id', 'active', 'color_hex'])->all());
+            $worker->update(collect($validated)->only(['name', 'user_id', 'active', 'color_hex', 'appointment_limit'])->all());
             $this->syncWorkerAvailability($worker, $validated);
         });
 

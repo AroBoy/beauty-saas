@@ -28,6 +28,11 @@ class SmsJob extends Model
         'sent_at' => 'datetime',
     ];
 
+    public function salon()
+    {
+        return $this->belongsTo(Salon::class);
+    }
+
     public function appointment()
     {
         return $this->belongsTo(Appointment::class);

@@ -1,4 +1,9 @@
+import { notify, clearNotice, saveChange, problem } from './messages';
+import { initSchedule } from './schedule';
+import { initAvatar } from './avatar';
+import {clientTools,waitSuggestions} from './crm';
 import './bootstrap';
+import {workerSettings, calendarOverlap, bookingNotice} from './overlap';
 
 import Alpine from 'alpinejs';
 import { Calendar } from '@fullcalendar/core';
@@ -14,6 +19,9 @@ window.Alpine = Alpine;
 Alpine.start();
 
 document.addEventListener('DOMContentLoaded', () => {
+    initAvatar();
+    const schedule = initSchedule();
+    workerSettings();
     const calendarEl = document.getElementById('calendar');
     if (!calendarEl) return;
 
@@ -97,6 +105,15 @@ document.addEventListener('DOMContentLoaded', () => {
         locale: Polish,
     }) : null;
 
+    const newClient = clientTools('qa',priceInput,serviceSelect);
+    const editedClient = clientTools('edit',editPriceInput,editServiceSelect);
+    const suggest = waitSuggestions(startPicker);
+    document.getElementById('find-waiting')?.addEventListener('click', () =>
+        suggest(workerSelect.value,startPicker.selectedDates[0],durationInput.value,true));
+    let editing;
+    function freed(event) {
+        if (event) suggest(event.getResources()[0]?.id,event.start,(event.end-event.start)/60000);
+    }
     let calendar;
 
     const formatYMD = (d) => {
@@ -145,15 +162,35 @@ document.addEventListener('DOMContentLoaded', () => {
         };
     };
 
-    const applySlotRange = (d) => {
+    const allHours = document.getElementById('all-hours');
+    const asMinutes = t => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+    const asTime = n => String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0') + ':00';
+    const applySlotRange = d => {
         const range = resolveSlotRange(d);
-        calendar.setOption('slotMinTime', range.min);
-        calendar.setOption('slotMaxTime', range.max);
-        calendar.setOption('editable', !range.closed);
-        calendar.setOption('selectable', !range.closed);
-        calendarEl.classList.toggle('is-closed', range.closed);
-        openBtn?.toggleAttribute('disabled', range.closed);
+        const full = allHours.getAttribute('aria-pressed') === 'true';
+        let min = full ? 0 : Math.max(0, asMinutes(range.min) - 60);
+        let max = full ? 1440 : Math.min(1440, asMinutes(range.max) + 60);
+        if (range.closed) {
+            min = Math.min(min, 420);
+            max = Math.max(max, 1320);
+        }
+        for (const event of calendar.getEvents()) {
+            if (event.display === 'background' || !event.end || event.start.toDateString() !== d.toDateString()) continue;
+            min = Math.min(min, event.start.getHours() * 60);
+            max = Math.max(max, event.end.getDate() !== d.getDate() ? 1440 :
+                Math.ceil((event.end.getHours() * 60 + event.end.getMinutes()) / 15) * 15);
+        }
+        calendar.batchRendering(() => {
+            if (calendar.getOption('slotMinTime') !== asTime(min)) calendar.setOption('slotMinTime', asTime(min));
+            if (calendar.getOption('slotMaxTime') !== asTime(max)) calendar.setOption('slotMaxTime', asTime(max));
+        });
     };
+    allHours.addEventListener('click', () => {
+        const full = allHours.getAttribute('aria-pressed') !== 'true';
+        allHours.setAttribute('aria-pressed', String(full));
+        allHours.textContent = full ? 'Zwykły widok' : 'Cała doba';
+        applySlotRange(calendar.getDate());
+    });
 
     calendar = new Calendar(calendarEl, {
         plugins: [interactionPlugin, timeGridPlugin, resourceTimeGridPlugin],
@@ -168,7 +205,7 @@ document.addEventListener('DOMContentLoaded', () => {
         allDaySlot: false,
         editable: true,
         droppable: false,
-        eventOverlap: false,
+        ...calendarOverlap(calendarEl, () => calendar),
         contentHeight: 'auto',
         expandRows: false,
         stickyHeaderDates: false,
@@ -181,7 +218,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const current = calendar?.getDate() || new Date(date);
                 return { date: formatYMD(current) };
             },
-            failure: () => alert('Nie udało się załadować pracowników.'),
+            failure: () => notify('Nie udało się pobrać pracowników. Odśwież stronę.'),
         },
         events: {
             url: feedUrl,
@@ -190,7 +227,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 const current = calendar?.getDate() || new Date(date);
                 return { date: formatYMD(current) };
             },
-            failure: () => alert('Nie udało się załadować wizyt.'),
+            failure: () => notify('Nie udało się pobrać wizyt. Odśwież stronę przed dodaniem rezerwacji.'),
+        },
+        loading: busy => {
+            if (!busy) requestAnimationFrame(() => applySlotRange(calendar.getDate()));
         },
         dateClick: info => openModal(info),
         eventDrop: info => handleChange(info),
@@ -204,8 +244,8 @@ document.addEventListener('DOMContentLoaded', () => {
         },
     });
 
-    function handleChange(info) {
-        fetch(`${moveBase}/${info.event.id}/move`, {
+    async function handleChange(info) {
+        const saved = await saveChange(`${moveBase}/${info.event.id}/move`, {
             method: 'PATCH',
             headers: {
                 'Content-Type': 'application/json',
@@ -215,27 +255,35 @@ document.addEventListener('DOMContentLoaded', () => {
             credentials: 'include',
             body: JSON.stringify({
                 worker_id: info.newResource ? info.newResource.id : info.event.getResources()[0].id,
-                starts_at: info.event.start.toISOString(),
+                starts_at: startPicker.formatDate(info.event.start, 'Y-m-d H:i'),
                 duration_min: (info.event.end - info.event.start) / 60000,
             }),
-        }).then(resp => {
-            if (!resp.ok) throw new Error('Błąd zapisu');
-        }).catch(() => info.revert());
+        });
+        if (!saved) return info.revert();
+        schedule.moved(info.event);
+        freed(info.oldEvent);
+        calendar.refetchEvents();
     }
 
+    for (const modalForm of [form, editForm]) {
+        modalForm.addEventListener('input', () => clearNotice(modalForm));
+    }
+    const checkNew = bookingNotice(calendar, form, workerSelect, startPicker, durationInput, feedUrl);
+    const checkEdit = editForm && bookingNotice(calendar, editForm, editWorkerSelect, editStartPicker, editDurationInput, feedUrl);
+    const warnNew = schedule.bind(form);
+    const warnEdit = schedule.bind(editForm);
     calendar.render();
     applySlotRange(calendar.getDate());
 
     function openModal(info) {
-        const range = resolveSlotRange(info.date || info.start || new Date());
-        if (range.closed) {
-            return;
-        }
-
+        clearNotice(form);
         const start = info.date || info.start;
         startPicker.setDate(start, true);
         durationInput.value = durationInput.value || 30;
+        newClient(null,0);
+        priceInput.value = serviceSelect.selectedOptions[0]?.dataset.price || '';
         clientIdInput.value = '';
+        clientSearchInput.setCustomValidity('');
         clientSearchInput.value = '';
         clientSuggestions.classList.add('hidden');
         suggestionItems = [];
@@ -247,6 +295,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (selectedService && selectedService.dataset.duration) {
             durationInput.value = selectedService.dataset.duration;
         }
+        warnNew();
+        checkNew();
         backdrop.classList.remove('hidden');
         modal.classList.remove('hidden');
         modal.classList.add('flex');
@@ -284,7 +334,7 @@ document.addEventListener('DOMContentLoaded', () => {
     closeBtns.forEach(btn => btn?.addEventListener('click', closeModal));
     backdrop?.addEventListener('click', closeModal);
     openBtn?.addEventListener('click', () => {
-        const defaultStart = new Date(`${date}T09:00`);
+        const defaultStart = new Date(`${formatYMD(calendar.getDate())}T09:00`);
         openModal({ date: defaultStart, resource: null });
     });
 
@@ -320,6 +370,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     serviceSelect?.addEventListener('change', () => {
         const selected = serviceSelect.selectedOptions[0];
+        priceInput.value = selected?.dataset.price || '';
         const dur = selected?.dataset.duration;
         if (dur) {
             durationInput.value = dur;
@@ -335,6 +386,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     form?.addEventListener('submit', async (e) => {
         e.preventDefault();
+        if (!clientIdInput.value) {
+            clientSearchInput.setCustomValidity('Wpisz imię lub telefon i wybierz klienta z listy.');
+            clientSearchInput.reportValidity();
+            return;
+        }
         const payload = {
             worker_id: workerSelect.value,
             client_id: clientIdInput.value,
@@ -343,9 +399,10 @@ document.addEventListener('DOMContentLoaded', () => {
             duration_min: durationInput.value,
             price_charged: normalizePrice(priceInput.value),
             status: 'planned',
+            earlier: document.getElementById('qa-earlier')?.checked,
         };
 
-        const resp = await fetch(`${moveBase}`, {
+        const saved = await saveChange(`${moveBase}`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -354,19 +411,20 @@ document.addEventListener('DOMContentLoaded', () => {
             },
             credentials: 'include',
             body: JSON.stringify(payload),
-        });
-
-        if (!resp.ok) {
-            const msg = await resp.text().catch(() => '');
-            alert(`Nie udało się zapisać wizyty. (${resp.status}) ${msg}`);
-            return;
-        }
+        }, form);
+        if (!saved) return;
 
         closeModal();
         calendar.refetchEvents();
     });
 
     clientSearchInput?.addEventListener('input', () => {
+        clientSearchInput.setCustomValidity('');
+        if (clientIdInput.value) newClient(null, 0);
+        clientIdInput.value = '';
+        clientSuggestions.classList.add('hidden');
+        suggestionItems = [];
+        suggestionIndex = -1;
         if (!clientsSearchUrl) return;
         const term = clientSearchInput.value.trim();
         if (searchTimeout) clearTimeout(searchTimeout);
@@ -375,19 +433,17 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
         searchTimeout = setTimeout(async () => {
-            try {
-                const resp = await fetch(`${clientsSearchUrl}?q=${encodeURIComponent(term)}`, {
-                    headers: { Accept: 'application/json' },
-                });
-                if (!resp.ok) {
-                    console.error('Search clients failed', resp.status);
-                    return;
-                }
-                const data = await resp.json();
-                renderSuggestions(data);
-            } catch (e) {
-                console.error('Search clients error', e);
+            const response = await fetch(clientsSearchUrl + '?q=' + encodeURIComponent(term), {
+                headers: { Accept: 'application/json' },
+            }).catch(() => null);
+            const data = response?.ok && !response.redirected ? await response.json().catch(() => null) : null;
+            if (clientSearchInput.value.trim() !== term || clientIdInput.value) return;
+            if (!Array.isArray(data)) {
+                notify(await problem(response, 'Nie udało się wyszukać klienta. Wpisz nazwisko ponownie.'), form);
+                return;
             }
+            clearNotice(form);
+            renderSuggestions(data);
         }, 200);
     });
 
@@ -397,6 +453,10 @@ document.addEventListener('DOMContentLoaded', () => {
         e.preventDefault();
         if (e.key === 'Escape') {
             clientSuggestions.classList.add('hidden');
+            return;
+        }
+        if (e.key === 'Enter' && suggestionItems.length === 1) {
+            selectSuggestion(suggestionItems[0]);
             return;
         }
         if (e.key === 'Enter' && suggestionIndex >= 0 && suggestionItems[suggestionIndex]) {
@@ -417,7 +477,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function renderSuggestions(items) {
         if (!items.length) {
-            clientSuggestions.innerHTML = '<li class="px-3 py-2 text-sm text-gray-500">Brak wyników</li>';
+            clientSuggestions.innerHTML = '<li class="px-3 py-2 text-sm text-gray-500">Nie znaleziono klienta. Sprawdź nazwisko lub numer telefonu.</li>';
             clientSuggestions.classList.remove('hidden');
             suggestionItems = [];
             suggestionIndex = -1;
@@ -428,6 +488,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const li = document.createElement('li');
             li.textContent = item.label;
             li.dataset.id = item.id;
+            li.dataset.discount = item.discount;
             li.className = 'cursor-pointer px-3 py-2 text-sm hover:bg-gray-100';
             li.addEventListener('click', () => {
                 selectSuggestion(li);
@@ -447,6 +508,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function selectSuggestion(li) {
+        clientSearchInput.setCustomValidity('');
+        newClient(li.dataset.id,li.dataset.discount);
         clientIdInput.value = li.dataset.id;
         clientSearchInput.value = li.textContent;
         clientSuggestions.classList.add('hidden');
@@ -455,7 +518,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Edit modal helpers
     function openEditModal(event) {
+        clearNotice(editForm);
         if (!editModal) return;
+        editing = event;
+        editedClient(event.extendedProps.client_id,event.extendedProps.discount,event.extendedProps.earlier);
+        document.getElementById('edit-status').value = event.extendedProps.status;
         editModal.dataset.id = event.id;
         editModal.dataset.updateUrl = `${window.location.origin}/appointments/${event.id}`;
         if (editAppointmentIdInput) editAppointmentIdInput.value = event.id;
@@ -463,10 +530,16 @@ document.addEventListener('DOMContentLoaded', () => {
         editServiceSelect.value = event.extendedProps.service_id || '';
         editDurationInput.value = event.extendedProps.duration_min || (event.end ? (event.end - event.start) / 60000 : 30);
         editPriceInput.value = event.extendedProps.price || '';
+        editPriceInput.disabled = event.extendedProps.status === 'completed' && calendarEl.dataset.admin !== '1';
+        const discountButton = document.getElementById('edit-discount');
+        if (discountButton && editPriceInput.disabled) discountButton.hidden = true;
         editClientIdInput.value = event.extendedProps.client_id || '';
-        editClientSearchInput.value = event.title;
+        editClientSearchInput.setCustomValidity('');
+        editClientSearchInput.value = event.extendedProps.client_name || event.title;
         editStartPicker?.setDate(event.start, true);
         editBackdrop.classList.remove('hidden');
+        warnEdit();
+        checkEdit?.(event);
         editModal.classList.remove('hidden');
         editModal.classList.add('flex');
     }
@@ -493,28 +566,18 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
             if (!confirm('Usunąć wizytę?')) return;
-            try {
-                console.log('Usuwam wizytę', appointmentId);
-                const resp = await fetch(`${moveBase}/${appointmentId}`, {
+            const saved = await saveChange(`${moveBase}/${appointmentId}`, {
                     method: 'DELETE',
                     headers: {
                         'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
                         'Accept': 'application/json',
                     },
                     credentials: 'include',
-                });
-                if (!resp.ok) {
-                    const text = await resp.text();
-                    console.error('Delete failed', resp.status, text);
-                    alert('Nie udało się usunąć wizyty.');
-                    return;
-                }
-                closeEditModal();
-                calendar.refetchEvents();
-            } catch (err) {
-                console.error('Delete appointment error', err);
-                alert('Nie udało się usunąć wizyty.');
-            }
+            }, editForm);
+            if (!saved) return;
+            freed(editing);
+            closeEditModal();
+            calendar.refetchEvents();
         });
     }
 
@@ -526,6 +589,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     editForm?.addEventListener('submit', async (e) => {
         e.preventDefault();
+        if (!editClientIdInput.value) {
+            editClientSearchInput.setCustomValidity('Wpisz imię lub telefon i wybierz klienta z listy.');
+            editClientSearchInput.reportValidity();
+            return;
+        }
         const appointmentId = editAppointmentIdInput?.value || editModal?.dataset?.id;
         const updateUrl = appointmentId ? `${moveBase}/${appointmentId}` : moveBase;
         console.debug('Updating appointment', { appointmentId, updateUrl, payloadPreview: editStartInput.value });
@@ -536,11 +604,12 @@ document.addEventListener('DOMContentLoaded', () => {
             starts_at: editStartInput.value,
             duration_min: editDurationInput.value,
             price_charged: normalizePrice(editPriceInput.value),
-            status: 'planned',
+            status: document.getElementById('edit-status').value,
+            earlier: document.getElementById('edit-earlier')?.checked,
             appointment_id: appointmentId || null,
         };
 
-        const resp = await fetch(updateUrl, {
+        const saved = await saveChange(updateUrl, {
             method: 'PUT',
             headers: {
                 'Content-Type': 'application/json',
@@ -549,19 +618,23 @@ document.addEventListener('DOMContentLoaded', () => {
             },
             credentials: 'include',
             body: JSON.stringify(payload),
-        });
+        }, editForm);
+        if (!saved) return;
 
-        if (!resp.ok) {
-            const msg = await resp.text().catch(() => '');
-            alert(`Nie udało się zapisać wizyty. (${resp.status}) ${msg}`);
-            return;
-        }
-
+        if (payload.status === 'cancelled' || payload.worker_id !== editing.getResources()[0]?.id ||
+            payload.starts_at !== editStartPicker.formatDate(editing.start,'Y-m-d H:i') ||
+            Number(payload.duration_min) < editing.extendedProps.duration_min) freed(editing);
         closeEditModal();
         calendar.refetchEvents();
     });
 
     editClientSearchInput?.addEventListener('input', () => {
+        editClientSearchInput.setCustomValidity('');
+        if (editClientIdInput.value) editedClient(null, 0);
+        editClientIdInput.value = '';
+        editClientSuggestions.classList.add('hidden');
+        editSuggestionItems = [];
+        editSuggestionIndex = -1;
         if (!clientsSearchUrl) return;
         const term = editClientSearchInput.value.trim();
         if (searchTimeout) clearTimeout(searchTimeout);
@@ -570,22 +643,23 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
         searchTimeout = setTimeout(async () => {
-            try {
-                const resp = await fetch(`${clientsSearchUrl}?q=${encodeURIComponent(term)}`, {
-                    headers: { Accept: 'application/json' },
-                });
-                if (!resp.ok) return;
-                const data = await resp.json();
-                renderEditSuggestions(data);
-            } catch (e) {
-                console.error('Search clients error', e);
+            const response = await fetch(clientsSearchUrl + '?q=' + encodeURIComponent(term), {
+                headers: { Accept: 'application/json' },
+            }).catch(() => null);
+            const data = response?.ok && !response.redirected ? await response.json().catch(() => null) : null;
+            if (editClientSearchInput.value.trim() !== term || editClientIdInput.value) return;
+            if (!Array.isArray(data)) {
+                notify(await problem(response, 'Nie udało się wyszukać klienta. Wpisz nazwisko ponownie.'), editForm);
+                return;
             }
+            clearNotice(editForm);
+            renderEditSuggestions(data);
         }, 200);
     });
 
     function renderEditSuggestions(items) {
         if (!items.length) {
-            editClientSuggestions.innerHTML = '<li class="px-3 py-2 text-sm text-gray-500">Brak wyników</li>';
+            editClientSuggestions.innerHTML = '<li class="px-3 py-2 text-sm text-gray-500">Nie znaleziono klienta. Sprawdź nazwisko lub numer telefonu.</li>';
             editClientSuggestions.classList.remove('hidden');
             editSuggestionItems = [];
             editSuggestionIndex = -1;
@@ -596,6 +670,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const li = document.createElement('li');
             li.textContent = item.label;
             li.dataset.id = item.id;
+            li.dataset.discount = item.discount;
             li.className = 'cursor-pointer px-3 py-2 text-sm hover:bg-gray-100';
             li.addEventListener('click', () => selectEditSuggestion(li));
             editClientSuggestions.appendChild(li);
@@ -611,6 +686,10 @@ document.addEventListener('DOMContentLoaded', () => {
         e.preventDefault();
         if (e.key === 'Escape') {
             editClientSuggestions.classList.add('hidden');
+            return;
+        }
+        if (e.key === 'Enter' && editSuggestionItems.length === 1) {
+            selectEditSuggestion(editSuggestionItems[0]);
             return;
         }
         if (e.key === 'Enter' && editSuggestionIndex >= 0 && editSuggestionItems[editSuggestionIndex]) {
@@ -637,6 +716,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function selectEditSuggestion(li) {
+        editClientSearchInput.setCustomValidity('');
+        editedClient(li.dataset.id,li.dataset.discount);
         editClientIdInput.value = li.dataset.id;
         editClientSearchInput.value = li.textContent;
         editClientSuggestions.classList.add('hidden');

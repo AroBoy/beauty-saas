@@ -8,33 +8,25 @@ use Illuminate\Support\Collection;
 
 class WorkerAvailabilityService
 {
-    public function validate(Worker $worker, CarbonImmutable $startsAt, int $durationMin): ?string
+    public function validate(Worker $worker, CarbonImmutable $startsAt, int $durationMin, bool $allowOutsideSchedule = false): ?string
     {
-        if (!$worker->active) {
-            return 'Pracownik jest nieaktywny.';
+        if (! $worker->active) {
+            return 'Ten pracownik jest nieaktywny. Wybierz inną osobę.';
         }
 
         $endsAt = $startsAt->addMinutes($durationMin);
 
-        if (!$startsAt->isSameDay($endsAt->subSecond())) {
-            return 'Wizyta musi mieścić się w jednym dniu pracy.';
+        if (! $startsAt->isSameDay($endsAt->subSecond())) {
+            return 'Wizyta kończy się następnego dnia. Wybierz wcześniejszą godzinę lub skróć wizytę.';
         }
 
-        $schedule = $this->scheduleForDay($worker, $startsAt);
-
-        if (!$schedule['is_working']) {
-            return 'Pracownik ma dzień wolny.';
-        }
-
-        $workStart = $startsAt->setTimeFromTimeString($schedule['start_time']);
-        $workEnd = $startsAt->setTimeFromTimeString($schedule['end_time']);
-
-        if ($startsAt->lt($workStart) || $endsAt->gt($workEnd)) {
-            return sprintf(
-                'Pracownik przyjmuje tylko w godzinach %s-%s.',
-                substr($schedule['start_time'], 0, 5),
-                substr($schedule['end_time'], 0, 5)
-            );
+        if (! $allowOutsideSchedule) {
+            $schedule = $this->scheduleForDay($worker, $startsAt);
+            if (! $schedule['is_working'] ||
+                $startsAt < $startsAt->setTimeFromTimeString($schedule['start_time']) ||
+                $endsAt > $startsAt->setTimeFromTimeString($schedule['end_time'])) {
+                return 'Termin poza planowanym grafikiem pracy.';
+            }
         }
 
         $hasTimeOff = $worker->timeOffs()
@@ -43,7 +35,7 @@ class WorkerAvailabilityService
             ->exists();
 
         if ($hasTimeOff) {
-            return 'Pracownik jest niedostępny w tym czasie.';
+            return 'W tym czasie pracownik ma przerwę lub nieobecność. Wybierz inny termin.';
         }
 
         return null;
@@ -56,31 +48,48 @@ class WorkerAvailabilityService
             ? $worker->schedules->firstWhere('day_of_week', $dayOfWeek)
             : $worker->schedules()->where('day_of_week', $dayOfWeek)->first();
 
-        if (!$schedule) {
-            return [
-                'is_working' => true,
-                'start_time' => '07:00:00',
-                'end_time' => '22:00:00',
-            ];
-        }
+        $salon = $worker->salon;
+        $prefix = match ($dayOfWeek) {
+            6 => 'saturday_', 7 => 'sunday_', default => '',
+        };
+        $closed = $prefix !== '' && $salon->{$prefix.'closed'};
+        $opening = $salon->{$prefix.'opening_time'} ?: ($salon->opening_time ?: '09:00');
+        $closing = $salon->{$prefix.'closing_time'} ?: ($salon->closing_time ?: '17:00');
+        $start = max(substr($schedule?->start_time ?? '07:00', 0, 5), substr($opening, 0, 5));
+        $end = min(substr($schedule?->end_time ?? '22:00', 0, 5), substr($closing, 0, 5));
 
         return [
-            'is_working' => (bool) $schedule->is_working,
-            'start_time' => $schedule->start_time ?? '07:00:00',
-            'end_time' => $schedule->end_time ?? '22:00:00',
+            'is_working' => ! $closed && ($schedule?->is_working ?? true) && $start < $end,
+            'start_time' => $start,
+            'end_time' => $end,
         ];
+    }
+
+    public function weeklyHours(Collection $workers): array
+    {
+        $workers->loadMissing(['salon', 'schedules']);
+        $monday = CarbonImmutable::now()->startOfWeek(CarbonImmutable::MONDAY);
+
+        return $workers->mapWithKeys(function ($worker) use ($monday) {
+            $week = [];
+            for ($day = 1; $day <= 7; $day++) {
+                $week[$day] = $this->scheduleForDay($worker, $monday->addDays($day - 1));
+            }
+
+            return [$worker->id => $week];
+        })->all();
     }
 
     public function unavailableCalendarEvents(Collection $workers, CarbonImmutable $day): array
     {
-        $calendarStart = $day->setTime(6, 0);
-        $calendarEnd = $day->setTime(22, 0);
+        $calendarStart = $day->startOfDay();
+        $calendarEnd = $calendarStart->addDay();
         $events = [];
 
         foreach ($workers as $worker) {
             $schedule = $this->scheduleForDay($worker, $day);
 
-            if (!$schedule['is_working']) {
+            if (! $schedule['is_working']) {
                 $events[] = $this->backgroundEvent($worker->id, $calendarStart, $calendarEnd);
             } else {
                 $workStart = $day->setTimeFromTimeString($schedule['start_time']);
@@ -106,6 +115,8 @@ class WorkerAvailabilityService
                 if ($startsAt->lt($endsAt) && $startsAt->isSameDay($day)) {
                     $events[] = $this->backgroundEvent($worker->id, $startsAt, $endsAt, [
                         'title' => $timeOff->type,
+                        'overlap' => false,
+                        'classNames' => ['fc-unavailable-slot', 'fc-time-off'],
                     ]);
                 }
             }
@@ -118,11 +129,11 @@ class WorkerAvailabilityService
     {
         return array_merge([
             'resourceId' => (string) $workerId,
-            'start' => $startsAt->toIso8601String(),
-            'end' => $endsAt->toIso8601String(),
+            'start' => $startsAt->format('Y-m-d\TH:i:s'),
+            'end' => $endsAt->format('Y-m-d\TH:i:s'),
             'display' => 'background',
-            'classNames' => ['fc-unavailable-slot'],
-            'overlap' => false,
+            'classNames' => ['fc-off-hours'],
+            'overlap' => true,
             'editable' => false,
         ], $extra);
     }

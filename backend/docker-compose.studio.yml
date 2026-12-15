@@ -46,7 +46,7 @@ services:
     container_name: studio-scheduler
     restart: unless-stopped
     working_dir: /var/www/html
-    command: sh -lc "while true; do php artisan sms:dispatch-due; sleep 60; done"
+    command: sh -lc "while true; do php artisan schedule:run; php artisan sms:dispatch-due; sleep 60; done"
     environment:
       WWWUSER: '${WWWUSER}'
       LARAVEL_SAIL: 1

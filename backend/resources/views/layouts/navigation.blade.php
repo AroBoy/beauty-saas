@@ -39,6 +39,10 @@
         ],
     ];
 
+    if ($currentUser?->salon?->options()['waitlist'] ?? false) {
+        $links[] = ['label'=>'Lista rezerwowa', 'description'=>'Oczekujący klienci', 'route'=>route('wait.index'), 'active'=>request()->routeIs('wait.*')];
+    }
+
     if ($currentUser?->isAdmin()) {
         $links[] = [
             'label' => 'Uzytkownicy',

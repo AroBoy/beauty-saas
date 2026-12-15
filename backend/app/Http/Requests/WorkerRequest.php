@@ -23,6 +23,7 @@ class WorkerRequest extends FormRequest
                 Rule::exists('users', 'id')->where(fn ($q) => $q->where('salon_id', Tenant::id())),
             ],
             'active' => ['boolean'],
+            'appointment_limit' => ['sometimes', 'integer', Rule::in([0, 1, 2, 3])],
             'color_hex' => ['nullable', 'string', 'max:9', 'regex:/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/'],
             'schedule' => ['nullable', 'array'],
             'schedule.*.is_working' => ['nullable', 'boolean'],

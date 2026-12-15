@@ -17,10 +17,12 @@ class Worker extends Model
         'name',
         'active',
         'color_hex',
+        'appointment_limit',
     ];
 
     protected $casts = [
         'active' => 'boolean',
+        'appointment_limit' => 'integer',
     ];
 
     public function salon()

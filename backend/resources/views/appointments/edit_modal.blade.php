@@ -39,7 +39,7 @@
                     <label class="block text-sm font-medium text-gray-700">Usługa</label>
                     <select name="service_id" id="edit-service" class="mt-1 block w-full rounded border-gray-300 text-sm">
                         @foreach($services as $service)
-                            <option value="{{ $service->id }}" data-duration="{{ $service->duration_min }}">{{ $service->name }} ({{ $service->duration_min }}m)</option>
+                            <option value="{{ $service->id }}" data-price="{{ $service->price }}" data-duration="{{ $service->duration_min }}">{{ $service->name }} ({{ $service->duration_min }}m)</option>
                         @endforeach
                     </select>
                 </div>
@@ -56,6 +56,7 @@
                     <input type="number" step="0.01" id="edit-price" name="price_charged" class="mt-1 block w-full rounded border-gray-300 text-sm">
                 </div>
             </div>
+            @include('appointments.crm',['prefix'=>'edit'])
             <div class="flex items-center gap-3 pt-2">
                 <button type="submit" class="rounded bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500">Zapisz</button>
                 <button type="button" id="edit-delete" class="rounded border border-red-300 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50">Usuń</button>
